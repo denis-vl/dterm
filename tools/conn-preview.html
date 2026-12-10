@@ -1,0 +1,308 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+
+<link rel="stylesheet" href="/node_modules/@xterm/xterm/css/xterm.css">
+<style>
+  @font-face { font-family:'DevinIosevka'; font-weight:400; src:url('/assets/fonts/iosevka-latin-400-normal.woff2') format('woff2'); }
+  @font-face { font-family:'DevinIosevka'; font-weight:700; src:url('/assets/fonts/iosevka-latin-700-normal.woff2') format('woff2'); }
+  @font-face { font-family:'DevinJBM'; font-weight:400; src:url('/assets/fonts/jetbrains-mono-latin-400-normal.woff2') format('woff2'); }
+  @font-face { font-family:'DevinJBM'; font-weight:700; src:url('/assets/fonts/jetbrains-mono-latin-700-normal.woff2') format('woff2'); }
+  html, body { margin:0; padding:0; height:100%; background:var(--bg,#282a36); overflow:hidden; }
+  #bar { display:flex; align-items:center; gap:8px; padding:4px 12px; height:26px;
+         background:var(--barbg,#21222c); color:var(--dim,#6272a4); border-bottom:1px solid var(--border,#44475a);
+         font:12px/1.4 -apple-system,"Segoe UI",sans-serif; user-select:none; }
+  #bar .title { color:var(--text,#f8f8f2); font-weight:600; }
+  #bar .state { color:var(--ok,#50fa7b); }
+  #bar .state.down { color:var(--err,#ff5555); }
+  #bar button, #bar select { background:var(--btn,#44475a); color:var(--text,#f8f8f2); border:1px solid var(--border,#6272a4);
+                border-radius:4px; padding:1px 6px; font:inherit; cursor:pointer; }
+  #bar button:hover { filter:brightness(1.25); }
+  #search { display:none; margin-left:auto; align-items:center; gap:4px; }
+  #search input { background:var(--bg,#282a36); color:var(--text,#f8f8f2); border:1px solid var(--border,#6272a4);
+                  border-radius:4px; padding:1px 6px; font:inherit; width:180px; }
+  #term { position:absolute; top:35px; bottom:0; left:0; right:0; padding:6px; }
+  #term .xterm { height:100%; }
+  #act { color:var(--dim,#6272a4); max-width:40%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  #feed { position:absolute; left:0; right:0; bottom:0; height:160px; display:none; overflow-y:auto;
+          background:var(--barbg,#21222c); border-top:1px solid var(--border,#44475a);
+          font:11px/1.45 Consolas,monospace; padding:4px 10px; color:var(--dim,#6272a4); box-sizing:border-box; }
+  #feed div { white-space:pre-wrap; word-break:break-all; }
+  #feed .t { opacity:.5; margin-right:8px; }
+  #feed .err { color:var(--err,#ff5555); }
+  #feed .ok { color:var(--ok,#50fa7b); }
+  #conn { position:absolute; inset:35px 0 0 0; display:none; align-items:center; justify-content:center;
+          background:color-mix(in srgb, var(--bg,#282a36) 78%, transparent); z-index:5; }
+  #conn .card { display:flex; flex-direction:column; gap:10px; width:280px; padding:18px;
+                background:var(--barbg,#21222c); border:1px solid var(--border,#44475a); border-radius:8px;
+                font:12px/1.4 -apple-system,"Segoe UI",sans-serif; color:var(--text,#f8f8f2); }
+  #conn .cap { font-weight:600; font-size:13px; }
+  #conn input, #conn select { background:var(--bg,#282a36); color:var(--text,#f8f8f2);
+                border:1px solid var(--border,#6272a4); border-radius:4px; padding:6px 8px; font:inherit; }
+  #conn input:focus, #conn select:focus { outline:1px solid var(--ok,#50fa7b); }
+  #conn button { background:var(--ok,#50fa7b); color:#111; border:0; border-radius:4px;
+                padding:6px 8px; font:inherit; font-weight:600; cursor:pointer; }
+  #conn button:disabled { opacity:.5; cursor:default; }
+  #conn .hint { color:var(--dim,#6272a4); font-size:11px; }
+  #connErr { color:var(--err,#ff5555); min-height:14px; font-size:11px; }
+</style></head><body>
+<div id="bar">
+  <span class="title">dTerm</span>
+  <span class="state" id="state">connecting…</span>
+  <span id="act"></span>
+  <select id="themeSel" title="Color theme"></select>
+  <select id="fontSel" title="Font"></select>
+  <select id="spaceSel" title="Letter spacing (px)"></select>
+  <button id="fsDown" title="Font size -">A&#8722;</button>
+  <button id="fsUp" title="Font size +">A+</button>
+  <button id="feedBtn" title="Agent activity feed">&#9656; activity</button>
+  <span id="search">
+    <input id="q" placeholder="Search scrollback (Ctrl+Shift+F)">
+    <button id="prev" title="Previous">&#8593;</button>
+    <button id="next" title="Next">&#8595;</button>
+  </span>
+</div>
+<div id="term"></div>
+<div id="conn">
+  <div class="card">
+    <div class="cap">Connect to host</div>
+    <input id="host" placeholder="host or user@host[:port]" spellcheck="false" autocomplete="off">
+    <select id="proto">
+      <option value="ssh">ssh</option>
+      <option value="telnet">telnet</option>
+    </select>
+    <button id="connGo">Connect</button>
+    <div id="connErr"></div>
+    <div class="hint">ssh asks for user/auth; telnet logs in inside the terminal.</div>
+  </div>
+</div>
+<div id="feed"></div>
+<script nonce="nonce123" src="/node_modules/@xterm/xterm/lib/xterm.js"></script>
+<script nonce="nonce123" src="/node_modules/@xterm/addon-fit/lib/addon-fit.js"></script>
+<script nonce="nonce123" src="/node_modules/@xterm/addon-web-links/lib/addon-web-links.js"></script>
+<script nonce="nonce123" src="/node_modules/@xterm/addon-search/lib/addon-search.js"></script>
+<script nonce="nonce123">
+  const vscode = ({postMessage:(m)=>console.log("POST",JSON.stringify(m)),setState:()=>{},getState:()=>({})});
+  const post = (m) => vscode.postMessage(m);
+
+  const THEMES = {
+    'Dracula': {
+      ui: { bg:'#282a36', barbg:'#21222c', border:'#44475a', dim:'#6272a4', text:'#f8f8f2', ok:'#50fa7b', err:'#ff5555', btn:'#44475a' },
+      term: { background:'#282a36', foreground:'#f8f8f2', cursor:'#f8f8f2', cursorAccent:'#282a36', selectionBackground:'#44475a',
+        black:'#21222c', red:'#ff5555', green:'#50fa7b', yellow:'#f1fa8c', blue:'#bd93f9', magenta:'#ff79c6', cyan:'#8be9fd', white:'#f8f8f2',
+        brightBlack:'#6272a4', brightRed:'#ff6e6e', brightGreen:'#69ff94', brightYellow:'#ffffa5', brightBlue:'#d6acff', brightMagenta:'#ff92df', brightCyan:'#a4ffff', brightWhite:'#ffffff' } },
+    'Catppuccin Mocha': {
+      ui: { bg:'#1e1e2e', barbg:'#181825', border:'#45475a', dim:'#6c7086', text:'#cdd6f4', ok:'#a6e3a1', err:'#f38ba8', btn:'#45475a' },
+      term: { background:'#1e1e2e', foreground:'#cdd6f4', cursor:'#f5e0dc', cursorAccent:'#1e1e2e', selectionBackground:'#585b70',
+        black:'#45475a', red:'#f38ba8', green:'#a6e3a1', yellow:'#f9e2af', blue:'#89b4fa', magenta:'#f5c2e7', cyan:'#94e2d5', white:'#bac2de',
+        brightBlack:'#585b70', brightRed:'#f38ba8', brightGreen:'#a6e3a1', brightYellow:'#f9e2af', brightBlue:'#89b4fa', brightMagenta:'#f5c2e7', brightCyan:'#94e2d5', brightWhite:'#a6adc8' } },
+    'Tokyo Night': {
+      ui: { bg:'#1a1b26', barbg:'#16161e', border:'#414868', dim:'#565f89', text:'#c0caf5', ok:'#9ece6a', err:'#f7768e', btn:'#414868' },
+      term: { background:'#1a1b26', foreground:'#c0caf5', cursor:'#c0caf5', cursorAccent:'#1a1b26', selectionBackground:'#33467c',
+        black:'#15161e', red:'#f7768e', green:'#9ece6a', yellow:'#e0af68', blue:'#7aa2f7', magenta:'#bb9af7', cyan:'#7dcfff', white:'#a9b1d6',
+        brightBlack:'#414868', brightRed:'#f7768e', brightGreen:'#9ece6a', brightYellow:'#e0af68', brightBlue:'#7aa2f7', brightMagenta:'#bb9af7', brightCyan:'#7dcfff', brightWhite:'#c0caf5' } },
+    'Solarized Dark': {
+      ui: { bg:'#002b36', barbg:'#073642', border:'#586e75', dim:'#657b83', text:'#93a1a1', ok:'#859900', err:'#dc322f', btn:'#073642' },
+      term: { background:'#002b36', foreground:'#839496', cursor:'#93a1a1', cursorAccent:'#002b36', selectionBackground:'#073642',
+        black:'#073642', red:'#dc322f', green:'#859900', yellow:'#b58900', blue:'#268bd2', magenta:'#d33682', cyan:'#2aa198', white:'#eee8d5',
+        brightBlack:'#002b36', brightRed:'#cb4b16', brightGreen:'#586e75', brightYellow:'#657b83', brightBlue:'#839496', brightMagenta:'#6c71c4', brightCyan:'#93a1a1', brightWhite:'#fdf6e3' } },
+    'Gruvbox Dark': {
+      ui: { bg:'#282828', barbg:'#1d2021', border:'#504945', dim:'#928374', text:'#ebdbb2', ok:'#b8bb26', err:'#fb4934', btn:'#504945' },
+      term: { background:'#282828', foreground:'#ebdbb2', cursor:'#ebdbb2', cursorAccent:'#282828', selectionBackground:'#504945',
+        black:'#282828', red:'#cc241d', green:'#98971a', yellow:'#d79921', blue:'#458588', magenta:'#b16286', cyan:'#689d6a', white:'#a89984',
+        brightBlack:'#928374', brightRed:'#fb4934', brightGreen:'#b8bb26', brightYellow:'#fabd2f', brightBlue:'#83a598', brightMagenta:'#d3869b', brightCyan:'#8ec07c', brightWhite:'#ebdbb2' } },
+    'Nord': {
+      ui: { bg:'#2e3440', barbg:'#3b4252', border:'#4c566a', dim:'#616e88', text:'#d8dee9', ok:'#a3be8c', err:'#bf616a', btn:'#4c566a' },
+      term: { background:'#2e3440', foreground:'#d8dee9', cursor:'#d8dee9', cursorAccent:'#2e3440', selectionBackground:'#434c5e',
+        black:'#3b4252', red:'#bf616a', green:'#a3be8c', yellow:'#ebcb8b', blue:'#81a1c1', magenta:'#b48ead', cyan:'#88c0d0', white:'#e5e9f0',
+        brightBlack:'#4c566a', brightRed:'#bf616a', brightGreen:'#a3be8c', brightYellow:'#ebcb8b', brightBlue:'#81a1c1', brightMagenta:'#b48ead', brightCyan:'#8fbcbb', brightWhite:'#eceff4' } },
+    'One Dark': {
+      ui: { bg:'#282c34', barbg:'#21252b', border:'#3e4451', dim:'#5c6370', text:'#abb2bf', ok:'#98c379', err:'#e06c75', btn:'#3e4451' },
+      term: { background:'#282c34', foreground:'#abb2bf', cursor:'#528bff', cursorAccent:'#282c34', selectionBackground:'#3e4451',
+        black:'#282c34', red:'#e06c75', green:'#98c379', yellow:'#d19a66', blue:'#61afef', magenta:'#c678dd', cyan:'#56b6c2', white:'#abb2bf',
+        brightBlack:'#5c6370', brightRed:'#e06c75', brightGreen:'#98c379', brightYellow:'#d19a66', brightBlue:'#61afef', brightMagenta:'#c678dd', brightCyan:'#56b6c2', brightWhite:'#ffffff' } },
+    'Monokai': {
+      ui: { bg:'#272822', barbg:'#1e1f1a', border:'#49483e', dim:'#75715e', text:'#f8f8f2', ok:'#a6e22e', err:'#f92672', btn:'#49483e' },
+      term: { background:'#272822', foreground:'#f8f8f2', cursor:'#f8f8f0', cursorAccent:'#272822', selectionBackground:'#49483e',
+        black:'#272822', red:'#f92672', green:'#a6e22e', yellow:'#f4bf75', blue:'#66d9ef', magenta:'#ae81ff', cyan:'#a1efe4', white:'#f8f8f2',
+        brightBlack:'#75715e', brightRed:'#f92672', brightGreen:'#a6e22e', brightYellow:'#f4bf75', brightBlue:'#66d9ef', brightMagenta:'#ae81ff', brightCyan:'#a1efe4', brightWhite:'#f9f8f5' } },
+  };
+
+  const FONTS = {
+    'Iosevka (compact)': 'DevinIosevka, monospace',
+    'JetBrains Mono': 'DevinJBM, monospace',
+    'Cascadia Mono': '"Cascadia Mono", Consolas, monospace',
+    'Consolas': 'Consolas, monospace',
+    'Courier New': '"Courier New", monospace',
+  };
+
+  const saved = vscode.getState() || {};
+  let fontSize = saved.fontSize || 14;
+
+  const term = new Terminal({
+    cursorBlink: true,
+    cursorStyle: 'bar',
+    fontSize,
+    fontFamily: 'DevinIosevka, monospace',
+    letterSpacing: 0,
+    lineHeight: 1,
+    fontWeight: 500,
+    fontWeightBold: 700,
+    drawBoldTextInBrightColors: true,
+    minimumContrastRatio: 3,
+    scrollback: 50000,
+    copyOnSelect: true,
+    fastScrollModifier: 'alt',
+    allowProposedApi: true,
+    theme: THEMES['Tokyo Night'].term,
+  });
+  const fit = new FitAddon.FitAddon();
+  term.loadAddon(fit);
+  term.loadAddon(new WebLinksAddon.WebLinksAddon());
+  const search = new SearchAddon.SearchAddon();
+  term.loadAddon(search);
+  term.open(document.getElementById('term'));
+  // WebGL отключён: на части связок шрифт/GPU он криво меряет ширину глифов
+  // и вставляет лишние промежутки после отдельных символов.
+  // try { term.loadAddon(new WebglAddon.WebglAddon()); } catch (e) {}
+
+  const doFit = () => { fit.fit(); post({ type:'resize', cols: term.cols, rows: term.rows }); };
+  window.addEventListener('resize', doFit);
+  term.onData((d) => post({ type:'input', data:d }));
+  term.onBinary((d) => post({ type:'input', data:d }));
+
+  const applyTheme = (name) => {
+    const t = THEMES[name];
+    if (!t) return;
+    term.options.theme = t.term;
+    const r = document.documentElement.style;
+    for (const [k, v] of Object.entries(t.ui)) r.setProperty('--' + k, v);
+  };
+  const applyFont = (name) => { if (FONTS[name]) { term.options.fontFamily = FONTS[name]; doFit(); } };
+  const applySize = (size) => { fontSize = Math.max(8, Math.min(28, size)); term.options.fontSize = fontSize; doFit(); };
+  const applySpacing = (px) => { term.options.letterSpacing = Number(px) || 0; doFit(); };
+  const feedEl = document.getElementById('feed');
+  const feedBtn = document.getElementById('feedBtn');
+  const actEl = document.getElementById('act');
+  const termEl = document.getElementById('term');
+  let feedOpen = Boolean(saved.feed);
+  let feedCount = 0;
+  const addAct = (line, t) => {
+    const d = document.createElement('div');
+    const tm = t ? new Date(t) : null;
+    const ts = tm ? [tm.getHours(), tm.getMinutes(), tm.getSeconds()].map((n) => String(n).padStart(2, '0')).join(':') : '';
+    const tEl = document.createElement('span');
+    tEl.className = 't'; tEl.textContent = ts;
+    const s = document.createElement('span');
+    s.textContent = line;
+    if (/error|failed|rejected|timeout|denied/i.test(line)) s.className = 'err';
+    else if (/code=0|connected|trusted/.test(line)) s.className = 'ok';
+    d.appendChild(tEl); d.appendChild(s);
+    feedEl.appendChild(d);
+    if (++feedCount > 600) { feedEl.removeChild(feedEl.firstChild); feedCount--; }
+    feedEl.scrollTop = feedEl.scrollHeight;
+  };
+  const applyFeed = () => {
+    feedEl.style.display = feedOpen ? 'block' : 'none';
+    termEl.style.bottom = feedOpen ? '166px' : '0';
+    feedBtn.innerHTML = (feedOpen ? '&#9662;' : '&#9656;') + ' activity';
+    doFit();
+  };
+  feedBtn.onclick = () => { feedOpen = !feedOpen; applyFeed(); save(); };
+
+  const save = () => vscode.setState({ theme: themeSel.value, font: fontSel.value, spacing: spaceSel.value, fontSize, feed: feedOpen });
+
+  const themeSel = document.getElementById('themeSel');
+  const fontSel = document.getElementById('fontSel');
+  const spaceSel = document.getElementById('spaceSel');
+  for (const n of Object.keys(THEMES)) themeSel.appendChild(new Option(n, n));
+  for (const n of Object.keys(FONTS)) fontSel.appendChild(new Option(n, n));
+  for (const v of ['-1', '-0.5', '0', '0.5', '1']) spaceSel.appendChild(new Option('spacing ' + v, v));
+  themeSel.value = THEMES[saved.theme] ? saved.theme : 'Tokyo Night';
+  fontSel.value = FONTS[saved.font] ? saved.font : 'Iosevka (compact)';
+  spaceSel.value = saved.spacing !== undefined ? saved.spacing : '0';
+  themeSel.onchange = () => { applyTheme(themeSel.value); save(); };
+  fontSel.onchange = () => { applyFont(fontSel.value); save(); };
+  spaceSel.onchange = () => { applySpacing(spaceSel.value); save(); };
+  document.getElementById('fsUp').onclick = () => { applySize(fontSize + 1); save(); };
+  document.getElementById('fsDown').onclick = () => { applySize(fontSize - 1); save(); };
+  applyTheme(themeSel.value);
+  applyFont(fontSel.value);
+  applySpacing(spaceSel.value);
+  applySize(fontSize);
+  applyFeed();
+
+  let readySent = false;
+  const sendReady = () => { if (!readySent) { readySent = true; post({ type:'ready' }); } };
+
+  Promise.all([
+    document.fonts.load('400 14px DevinIosevka'),
+    document.fonts.load('700 14px DevinIosevka'),
+    document.fonts.load('400 14px DevinJBM'),
+    document.fonts.load('700 14px DevinJBM'),
+  ]).then(() => {
+    applyFont(fontSel.value);
+    doFit();
+    post({ type: 'fonts', iosevka: document.fonts.check('14px DevinIosevka'), jbm: document.fonts.check('14px DevinJBM') });
+    sendReady();
+  });
+  setTimeout(sendReady, 2000);
+
+  const searchBox = document.getElementById('search');
+  const q = document.getElementById('q');
+  const toggleSearch = () => {
+    const show = searchBox.style.display !== 'flex';
+    searchBox.style.display = show ? 'flex' : 'none';
+    if (show) q.focus(); else search.clearDecorations();
+  };
+  term.attachCustomKeyEventHandler((e) => {
+    if (e.ctrlKey && e.shiftKey && e.code === 'KeyF' && e.type === 'keydown') { toggleSearch(); return false; }
+    if (e.key === 'Escape' && searchBox.style.display === 'flex' && e.type === 'keydown') { toggleSearch(); return false; }
+    return true;
+  });
+  q.addEventListener('input', () => search.findNext(q.value, { incremental: true }));
+  q.addEventListener('keydown', (e) => { if (e.key === 'Enter') search.findNext(q.value); });
+  document.getElementById('next').onclick = () => search.findNext(q.value);
+  document.getElementById('prev').onclick = () => search.findPrevious(q.value);
+
+  const connEl = document.getElementById('conn');
+  const hostEl = document.getElementById('host');
+  const protoEl = document.getElementById('proto');
+  const connGo = document.getElementById('connGo');
+  const connErr = document.getElementById('connErr');
+  const submitConnect = () => {
+    const host = hostEl.value.trim();
+    if (!host) return;
+    connErr.textContent = '';
+    connGo.disabled = true;
+    post({ type: 'connect', host, proto: protoEl.value });
+  };
+  connGo.onclick = submitConnect;
+  hostEl.addEventListener('keydown', (e) => { if (e.key === 'Enter') submitConnect(); });
+  protoEl.addEventListener('keydown', (e) => { if (e.key === 'Enter') submitConnect(); });
+
+  window.addEventListener('message', (ev) => {
+    const m = ev.data;
+    if (m.type === 'out') {
+      term.write(m.data);
+    } else if (m.type === 'activity') {
+      addAct(m.line, m.t);
+    } else if (m.type === 'activity-history') {
+      feedEl.innerHTML = ''; feedCount = 0;
+      for (const item of m.items || []) addAct(item.line, item.t);
+    } else if (m.type === 'activity-status') {
+      actEl.textContent = m.text;
+    } else if (m.type === 'status') {
+      const el = document.getElementById('state');
+      el.textContent = m.text;
+      el.className = 'state' + (m.connected ? '' : ' down');
+      document.title = 'dTerm' + (m.target ? ' — ' + m.target : '');
+      connEl.style.display = m.connected ? 'none' : 'flex';
+      if (m.connected) { connErr.textContent = ''; connGo.disabled = false; }
+      else if (!m.connecting) connGo.disabled = false;
+    } else if (m.type === 'connect-error') {
+      connErr.textContent = m.text;
+      connGo.disabled = false;
+    }
+  });
+
+</script></body></html>

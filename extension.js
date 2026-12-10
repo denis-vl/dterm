@@ -1407,6 +1407,13 @@ class LocalApi {
 function activate(context) {
   const service = new SshService(context);
 
+  const statusItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100);
+  statusItem.text = '$(terminal) dTerm';
+  statusItem.command = 'dterm.openConsole';
+  statusItem.tooltip = 'Open dTerm console';
+  statusItem.show();
+  context.subscriptions.push(statusItem);
+
   const wirePanel = (panel) => {
     panel.webview.options = {
       enableScripts: true,
