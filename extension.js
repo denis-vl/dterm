@@ -3,6 +3,7 @@
 const crypto = require('crypto');
 const fs = require('fs');
 const http = require('http');
+const net = require('net');
 const os = require('os');
 const path = require('path');
 const vscode = require('vscode');
@@ -99,6 +100,87 @@ class Transcript {
   }
 }
 
+// Minimal telnet (RFC 854) option negotiation: accepts SGA/ECHO, answers
+// TTYPE, reports window size via NAWS, refuses everything else.
+class TelnetFilter {
+  static IAC = 255;
+  static SE = 240;
+  static SB = 250;
+  static WILL = 251;
+  static DO = 253;
+  static DONT = 254;
+  static WONT = 252;
+
+  constructor(socket, getSize) {
+    this.socket = socket;
+    this.getSize = getSize;
+    this.buf = Buffer.alloc(0);
+    this.nawsEnabled = false;
+  }
+
+  respond(...bytes) {
+    try { this.socket.write(Buffer.from([TelnetFilter.IAC, ...bytes])); } catch {}
+  }
+
+  sendNaws() {
+    if (!this.nawsEnabled) return;
+    const { cols, rows } = this.getSize();
+    this.socket.write(Buffer.from([
+      TelnetFilter.IAC, TelnetFilter.SB, 31,
+      cols >> 8, cols & 0xff, rows >> 8, rows & 0xff,
+      TelnetFilter.IAC, TelnetFilter.SE,
+    ]));
+  }
+
+  negotiate(cmd, opt) {
+    const { WILL, WONT, DO, DONT } = TelnetFilter;
+    if (cmd === DO) {
+      if (opt === 3 || opt === 24) this.respond(WILL, opt);                 // SGA, TTYPE
+      else if (opt === 31) { this.nawsEnabled = true; this.respond(WILL, opt); this.sendNaws(); }
+      else this.respond(WONT, opt);
+    } else if (cmd === WILL) {
+      this.respond(opt === 1 || opt === 3 ? DO : DONT, opt);               // ECHO, SGA
+    }
+  }
+
+  feed(chunk) {
+    const data = this.buf.length ? Buffer.concat([this.buf, chunk]) : chunk;
+    this.buf = Buffer.alloc(0);
+    const { IAC, SE, SB } = TelnetFilter;
+    const out = [];
+    let i = 0;
+    while (i < data.length) {
+      if (data[i] !== IAC) { out.push(data[i]); i++; continue; }
+      if (i + 1 >= data.length) { this.buf = data.slice(i); break; }
+      const cmd = data[i + 1];
+      if (cmd === IAC) { out.push(IAC); i += 2; continue; }
+      if (cmd === SB) {
+        let end = -1;
+        for (let j = i + 2; j + 1 < data.length; j++) {
+          if (data[j] === IAC && data[j + 1] === SE) { end = j; break; }
+        }
+        if (end === -1) { this.buf = data.slice(i); break; }
+        const sub = data.slice(i + 2, end);
+        if (sub[0] === 24 && sub[1] === 1) {                               // TTYPE SEND
+          this.socket.write(Buffer.concat([
+            Buffer.from([IAC, SB, 24, 0]), Buffer.from('xterm-256color'), Buffer.from([IAC, SE]),
+          ]));
+        }
+        i = end + 2;
+        continue;
+      }
+      if (cmd >= 251 && cmd <= 254) {
+        if (i + 2 >= data.length) { this.buf = data.slice(i); break; }
+        this.negotiate(cmd, data[i + 2]);
+        i += 3;
+        continue;
+      }
+      i += 2;
+    }
+    return Buffer.from(out);
+  }
+}
+
 function buildTerminalHtml(webview, extensionUri, nonce) {
   const asset = (...parts) => webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, ...parts));
   const xtermJs = asset('node_modules', '@xterm', 'xterm', 'lib', 'xterm.js');
@@ -140,6 +222,20 @@ function buildTerminalHtml(webview, extensionUri, nonce) {
   #feed .t { opacity:.5; margin-right:8px; }
   #feed .err { color:var(--err,#ff5555); }
   #feed .ok { color:var(--ok,#50fa7b); }
+  #conn { position:absolute; inset:35px 0 0 0; display:none; align-items:center; justify-content:center;
+          background:color-mix(in srgb, var(--bg,#282a36) 78%, transparent); z-index:5; }
+  #conn .card { display:flex; flex-direction:column; gap:10px; width:280px; padding:18px;
+                background:var(--barbg,#21222c); border:1px solid var(--border,#44475a); border-radius:8px;
+                font:12px/1.4 -apple-system,"Segoe UI",sans-serif; color:var(--text,#f8f8f2); }
+  #conn .cap { font-weight:600; font-size:13px; }
+  #conn input, #conn select { background:var(--bg,#282a36); color:var(--text,#f8f8f2);
+                border:1px solid var(--border,#6272a4); border-radius:4px; padding:6px 8px; font:inherit; }
+  #conn input:focus, #conn select:focus { outline:1px solid var(--ok,#50fa7b); }
+  #conn button { background:var(--ok,#50fa7b); color:#111; border:0; border-radius:4px;
+                padding:6px 8px; font:inherit; font-weight:600; cursor:pointer; }
+  #conn button:disabled { opacity:.5; cursor:default; }
+  #conn .hint { color:var(--dim,#6272a4); font-size:11px; }
+  #connErr { color:var(--err,#ff5555); min-height:14px; font-size:11px; }
 </style></head><body>
 <div id="bar">
   <span class="title">dTerm</span>
@@ -158,6 +254,19 @@ function buildTerminalHtml(webview, extensionUri, nonce) {
   </span>
 </div>
 <div id="term"></div>
+<div id="conn">
+  <div class="card">
+    <div class="cap">Connect to host</div>
+    <input id="host" placeholder="host or user@host[:port]" spellcheck="false" autocomplete="off">
+    <select id="proto">
+      <option value="ssh">ssh</option>
+      <option value="telnet">telnet</option>
+    </select>
+    <button id="connGo">Connect</button>
+    <div id="connErr"></div>
+    <div class="hint">ssh asks for user/auth; telnet logs in inside the terminal.</div>
+  </div>
+</div>
 <div id="feed"></div>
 <script nonce="${nonce}" src="${xtermJs}"></script>
 <script nonce="${nonce}" src="${fitJs}"></script>
@@ -347,6 +456,22 @@ function buildTerminalHtml(webview, extensionUri, nonce) {
   document.getElementById('next').onclick = () => search.findNext(q.value);
   document.getElementById('prev').onclick = () => search.findPrevious(q.value);
 
+  const connEl = document.getElementById('conn');
+  const hostEl = document.getElementById('host');
+  const protoEl = document.getElementById('proto');
+  const connGo = document.getElementById('connGo');
+  const connErr = document.getElementById('connErr');
+  const submitConnect = () => {
+    const host = hostEl.value.trim();
+    if (!host) return;
+    connErr.textContent = '';
+    connGo.disabled = true;
+    post({ type: 'connect', host, proto: protoEl.value });
+  };
+  connGo.onclick = submitConnect;
+  hostEl.addEventListener('keydown', (e) => { if (e.key === 'Enter') submitConnect(); });
+  protoEl.addEventListener('keydown', (e) => { if (e.key === 'Enter') submitConnect(); });
+
   window.addEventListener('message', (ev) => {
     const m = ev.data;
     if (m.type === 'out') {
@@ -363,6 +488,12 @@ function buildTerminalHtml(webview, extensionUri, nonce) {
       el.textContent = m.text;
       el.className = 'state' + (m.connected ? '' : ' down');
       document.title = 'dTerm' + (m.target ? ' — ' + m.target : '');
+      connEl.style.display = m.connected ? 'none' : 'flex';
+      if (m.connected) { connErr.textContent = ''; connGo.disabled = false; }
+      else if (!m.connecting) connGo.disabled = false;
+    } else if (m.type === 'connect-error') {
+      connErr.textContent = m.text;
+      connGo.disabled = false;
     }
   });
 
@@ -374,6 +505,7 @@ class SshService {
     this.context = context;
     this.transcript = new Transcript();
     this.conn = undefined;
+    this.proto = undefined;
     this.sftp = undefined;
     this.sftpPromise = undefined;
     this.target = undefined;
@@ -404,6 +536,8 @@ class SshService {
       type: 'status',
       target: this.target,
       connected: this.isConnected(),
+      connecting: Boolean(this.connectingPromise),
+      proto: this.proto,
       shell: Boolean(this.userShell),
       text: this.isConnected()
         ? `${this.target}${this.userShell ? ' · shell' : ''}`
@@ -448,6 +582,87 @@ class SshService {
     }
   }
 
+  // Parse "user@host:port" / "host:port" / "host" coming from the console form.
+  async consoleConnect({ host, proto } = {}) {
+    const m = /^(?:([^@/\s]+)@)?(\[[^\]]+\]|[^:\s]+)(?::(\d+))?$/.exec(String(host || '').trim());
+    if (!m) throw new Error('Enter a host, user@host or user@host:port');
+    const [, username, hostPart, portPart] = m;
+    const parsedHost = hostPart.replace(/^\[|\]$/g, '');
+    const port = portPart ? Number(portPart) : undefined;
+    if (proto === 'telnet') {
+      return this.connectTelnet({ host: parsedHost, port });
+    }
+    return this.connect({ host: parsedHost, port, username, authMethod: 'interactive' });
+  }
+
+  async connectTelnet(params = {}) {
+    if (this.conn) await this.disconnect();
+    const host = await this.promptForMissing(params.host, {
+      title: 'dTerm: Connect (telnet)',
+      prompt: 'Telnet host',
+      placeHolder: 'example.com or 10.0.0.1',
+    });
+    const port = Number(params.port || 23);
+    if (!Number.isInteger(port) || port <= 0 || port > 65535) {
+      throw new Error('Invalid telnet port');
+    }
+    const targetName = `${host}:${port}`;
+    this.sessionLog(`[connect] ${targetName} (telnet)`);
+
+    const socket = net.connect({ host, port, timeout: 15_000 });
+    await new Promise((resolve, reject) => {
+      socket.once('connect', resolve);
+      socket.once('error', reject);
+      socket.once('timeout', () => reject(new Error('telnet connect timed out')));
+    });
+    socket.setTimeout(0);
+
+    this.conn = socket;
+    this.proto = 'telnet';
+    this.target = `${targetName} (telnet)`;
+    this.sessionLog(`[connected] ${targetName}`);
+
+    const filter = new TelnetFilter(socket, () => this.shellSize);
+    socket.on('data', (data) => {
+      const clean = filter.feed(data);
+      if (clean.length) this.transcript.write(clean.toString('utf8'));
+    });
+    socket.on('error', (error) => {
+      this.sessionLog(`[telnet-error] ${errorText(error)}`);
+    });
+    socket.on('close', () => {
+      if (this.conn === socket) {
+        this.conn = undefined;
+        this.proto = undefined;
+        this.target = undefined;
+      }
+      this.userShell = undefined;
+      this.sessionLog(`[closed] ${targetName}`);
+      this.pushStatus();
+    });
+
+    this.userShell = {
+      stream: {
+        write: (data) => {
+          const text = String(data)
+            .replace(/\xff/g, '\xff\xff')
+            .replace(/\r(?!\n)/g, '\r\n');
+          socket.write(text, 'binary');
+        },
+        setWindow: (rows, cols) => filter.sendNaws(),
+        destroy: () => socket.destroy(),
+      },
+    };
+    this._telnetFilter = filter;
+    this.saveSession({
+      host, port, username: '',
+      auth: { method: 'telnet' },
+      proto: 'telnet',
+    }).catch(() => {});
+    this.pushStatus();
+    return this.status();
+  }
+
   consoleInput(data) {
     if (this.userShell) {
       this.userShell.stream.write(data);
@@ -461,7 +676,7 @@ class SshService {
     }
     if (Date.now() - this.lastHintAt > 3000) {
       this.lastHintAt = Date.now();
-      this.transcript.line('Not connected. Run "dTerm: Connect..." or ask the agent to connect.');
+      this.transcript.line('Not connected — use the form above, run "dTerm: Connect...", or ask the agent to connect.');
     }
   }
 
@@ -477,6 +692,7 @@ class SshService {
     return {
       connected: this.isConnected(),
       connecting: Boolean(this.connectingPromise),
+      proto: this.proto,
       target: this.target,
       activeCommands: this.activeExecs.size,
       shell: Boolean(this.userShell),
@@ -487,13 +703,21 @@ class SshService {
 
   ensureConnected() {
     if (!this.conn) {
-      throw new Error('SSH is not connected. Run "dTerm: Connect..." or ssh_connect first.');
+      throw new Error('Not connected. Run "dTerm: Connect..." or connect first.');
+    }
+    return this.conn;
+  }
+
+  ensureSsh() {
+    this.ensureConnected();
+    if (this.proto !== 'ssh') {
+      throw new Error('This operation requires SSH — the current session is telnet.');
     }
     return this.conn;
   }
 
   async getSftp() {
-    this.ensureConnected();
+    this.ensureSsh();
     if (this.sftp) return this.sftp;
     if (!this.sftpPromise) {
       this.sftpPromise = new Promise((resolve, reject) => {
@@ -716,6 +940,7 @@ class SshService {
         conn.once('ready', () => {
           settled = true;
           this.conn = conn;
+          this.proto = 'ssh';
           this.target = targetName;
           this.sessionLog(`[connected] ${targetName}`);
           this.saveSession(target).catch(() => {});
@@ -733,6 +958,7 @@ class SshService {
         conn.on('close', () => {
           if (this.conn === conn) {
             this.conn = undefined;
+            this.proto = undefined;
             this.sftp = undefined;
             this.sftpPromise = undefined;
             this.target = undefined;
@@ -811,7 +1037,7 @@ class SshService {
 
   async startUserShell() {
     if (this.userShell) return this.userShell;
-    const conn = this.ensureConnected();
+    const conn = this.ensureSsh();
     const { cols, rows } = this.shellSize;
     const pty = { term: 'xterm-256color', cols, rows, width: 0, height: 0 };
     const mux = await this._detectMux(conn).catch(() => null);
@@ -879,6 +1105,7 @@ class SshService {
     }
     const conn = this.conn;
     this.conn = undefined;
+    this.proto = undefined;
     this.target = undefined;
     conn.end();
     this.pushStatus();
@@ -902,7 +1129,7 @@ class SshService {
   }
 
   exec(command, options = {}) {
-    const conn = this.ensureConnected();
+    const conn = this.ensureSsh();
     const source = options.source || 'agent';
     const timeoutMs = options.timeoutMs || 120_000;
     this.agentLog(`[${source}] $ ${command}`);
@@ -1112,7 +1339,9 @@ class LocalApi {
         this.openConsole();
         result = { opened: true };
       } else if (req.method === 'POST' && url.pathname === '/connect') {
-        result = await this.service.connect(body);
+        result = body.proto === 'telnet'
+          ? await this.service.connectTelnet(body)
+          : await this.service.connect(body);
       } else if (req.method === 'POST' && url.pathname === '/disconnect') {
         result = await this.service.disconnect();
       } else if (req.method === 'POST' && url.pathname === '/exec') {
@@ -1190,6 +1419,10 @@ function activate(context) {
         service.consoleInput(String(msg.data || ''));
       } else if (msg?.type === 'resize') {
         service.resizeShell(Number(msg.cols) || 80, Number(msg.rows) || 24);
+      } else if (msg?.type === 'connect') {
+        service.consoleConnect({ host: msg.host, proto: msg.proto }).catch((error) => {
+          panel.webview.postMessage({ type: 'connect-error', text: errorText(error) });
+        });
       } else if (msg?.type === 'fonts') {
         service.agentLog(`[fonts] iosevka=${Boolean(msg.iosevka)} jetbrains=${Boolean(msg.jbm)}`);
       } else if (msg?.type === 'ready') {
@@ -1237,7 +1470,11 @@ function activate(context) {
   );
 
   const saved = service.savedSession();
-  if (saved?.host && saved?.username) {
+  if (saved?.proto === 'telnet' && saved?.host) {
+    service.sessionLog(`[restore] reconnecting ${saved.host}:${saved.port || 23} (telnet)…`);
+    service.connectTelnet({ host: saved.host, port: saved.port })
+      .catch((error) => service.sessionLog(`[restore-failed] ${errorText(error)}`));
+  } else if (saved?.host && saved?.username) {
     if (saved.auth?.method === 'password') {
       service.sessionLog('[restore] saved session needs a password — run "dTerm: Connect..."');
     } else {

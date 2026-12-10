@@ -37,6 +37,11 @@ shell to help at any moment.
   a passphrase only when needed), password and keyboard-interactive auth.
   Host-key verification with a Trust/Reject prompt and saved fingerprints.
   Secrets are never persisted — only a "key is encrypted" flag is stored.
+- **Manual connect form + telnet** — when the console is disconnected, a
+  connect card is shown right inside the tab: enter a host (or
+  `user@host:port`), pick `ssh` or `telnet`, and go. Telnet handles option
+  negotiation (TTYPE, NAWS window size, ECHO/SGA) natively; SFTP and agent
+  `exec` remain SSH-only.
 
 ## Installation
 
@@ -74,9 +79,12 @@ session-management tools.
 
 ## Usage
 
-1. Run **dTerm: Open Console** from the command palette.
-2. Run **dTerm: Connect...**, enter `user@host`, pick an auth method and
-   trust the host key once.
+1. Run **dTerm: Open Console** from the command palette — if nothing is
+   connected, a connect card appears in the tab: enter a host
+   (`user@host:port` works too), choose `ssh` or `telnet`, press Connect.
+   You can also run **dTerm: Connect...** for the classic prompt flow.
+2. For SSH, pick an auth method and trust the host key once. For telnet,
+   the remote login prompt appears right in the terminal.
 3. A login shell opens in the tab — type directly, or let the agent drive
    it through the MCP tools.
 4. Click **▸ activity** in the toolbar to open the live feed of what the
