@@ -385,6 +385,21 @@ function buildTerminalHtml(webview, extensionUri, nonce) {
   term.onData((d) => post({ type:'input', data:d }));
   term.onBinary((d) => post({ type:'input', data:d }));
 
+  const copySelection = () => {
+    const sel = term.getSelection();
+    if (!sel) return;
+    (navigator.clipboard ? navigator.clipboard.writeText(sel) : Promise.reject()).catch(() => {
+      const ta = document.createElement('textarea');
+      ta.value = sel;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+    });
+  };
+  term.element.addEventListener('mouseup', copySelection);
+  term.element.addEventListener('keyup', copySelection);
+
   const applyTheme = (name) => {
     const t = THEMES[name];
     if (!t) return;

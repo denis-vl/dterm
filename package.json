@@ -2,7 +2,7 @@
   "name": "dterm",
   "displayName": "dTerm — Smart Terminal",
   "description": "Smart terminal for Devin: SSH and telnet console (xterm.js webview), persistent sessions, agent activity feed, SFTP and MCP tools",
-  "version": "0.3.4",
+  "version": "0.3.5",
   "publisher": "denis-vl",
   "license": "MIT",
   "engines": {

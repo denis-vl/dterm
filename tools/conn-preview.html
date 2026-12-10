@@ -161,7 +161,7 @@
   const saved = vscode.getState() || {};
   let fontSize = saved.fontSize || 14;
 
-  const term = new Terminal({
+  window.__term = null; const term = new Terminal({
     cursorBlink: true,
     cursorStyle: 'bar',
     fontSize,
@@ -183,7 +183,7 @@
   term.loadAddon(new WebLinksAddon.WebLinksAddon());
   const search = new SearchAddon.SearchAddon();
   term.loadAddon(search);
-  term.open(document.getElementById('term'));
+  term.open(document.getElementById('term')); window.__term = term;
   // WebGL отключён: на части связок шрифт/GPU он криво меряет ширину глифов
   // и вставляет лишние промежутки после отдельных символов.
   // try { term.loadAddon(new WebglAddon.WebglAddon()); } catch (e) {}
@@ -192,6 +192,21 @@
   window.addEventListener('resize', doFit);
   term.onData((d) => post({ type:'input', data:d }));
   term.onBinary((d) => post({ type:'input', data:d }));
+
+  const copySelection = () => {
+    const sel = term.getSelection();
+    if (!sel) return;
+    (navigator.clipboard ? navigator.clipboard.writeText(sel) : Promise.reject()).catch(() => {
+      const ta = document.createElement('textarea');
+      ta.value = sel;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+    });
+  };
+  term.element.addEventListener('mouseup', copySelection);
+  term.element.addEventListener('keyup', copySelection);
 
   const applyTheme = (name) => {
     const t = THEMES[name];
