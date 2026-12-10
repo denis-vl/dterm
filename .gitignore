@@ -1,0 +1,7 @@
+node_modules/
+*.vsix
+session.json
+
+# console-snap runtime artifacts
+tools/console-snap/data.js
+tools/console-snap/server.port

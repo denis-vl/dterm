@@ -1,0 +1,67 @@
+{
+  "name": "devin-ssh",
+  "displayName": "Devin SSH Console",
+  "description": "Persistent SSH console (xterm.js webview) + local API + MCP tools for Devin",
+  "version": "0.2.0",
+  "publisher": "denis-vl",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.80.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "main": "./extension.js",
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "devinSsh.openConsole",
+        "title": "Devin SSH: Open Console"
+      },
+      {
+        "command": "devinSsh.connect",
+        "title": "Devin SSH: Connect..."
+      },
+      {
+        "command": "devinSsh.disconnect",
+        "title": "Devin SSH: Disconnect"
+      },
+      {
+        "command": "devinSsh.status",
+        "title": "Devin SSH: Status"
+      }
+    ]
+  },
+  "scripts": {
+    "check": "node --check extension.js && node --check mcp-server.mjs",
+    "package": "vsce package"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "@xterm/addon-fit": "^0.10.0",
+    "@xterm/addon-search": "^0.15.0",
+    "@xterm/addon-web-links": "^0.11.0",
+    "@xterm/xterm": "^5.5.0",
+    "ssh2": "1.17.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@vscode/vsce": "4.1.1"
+  },
+  "author": {
+    "name": "Denis Ustimenko",
+    "email": "denis.ustimenko@gmail.com"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/denis-vl/devin-ssh.git"
+  },
+  "bugs": {
+    "url": "https://github.com/denis-vl/devin-ssh/issues"
+  },
+  "homepage": "https://github.com/denis-vl/devin-ssh",
+  "icon": "assets/icon.png"
+}
