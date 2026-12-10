@@ -49,7 +49,7 @@ view, or install from
 ### From a `.vsix` file
 
 Download `dterm-*.vsix` from
-[GitHub Releases](https://github.com/denis-vl/devin-ssh/releases), then run
+[GitHub Releases](https://github.com/denis-vl/dterm/releases), then run
 `Extensions: Install from VSIX...` from the command palette.
 
 ### Enable the MCP tools (optional, for the agent)

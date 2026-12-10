@@ -69,11 +69,11 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/denis-vl/devin-ssh.git"
+    "url": "https://github.com/denis-vl/dterm.git"
   },
   "bugs": {
-    "url": "https://github.com/denis-vl/devin-ssh/issues"
+    "url": "https://github.com/denis-vl/dterm/issues"
   },
-  "homepage": "https://github.com/denis-vl/devin-ssh",
+  "homepage": "https://github.com/denis-vl/dterm",
   "icon": "assets/icon.png"
 }
