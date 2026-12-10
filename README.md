@@ -149,15 +149,8 @@ After changing extension code, reload the window
 - No background-job registry — bound long commands with `timeoutMs`.
 - Cancelling an exec closes the channel; a remote process ignoring the close
   may keep running.
+## Installation
 
-## Release checklist
-
-- [x] `publisher` (`denis-vl`), `repository`, `author`, `icon`.
-- [x] `npm run check && npm run package` → `devin-ssh-0.2.0.vsix`.
-- [ ] Create the GitHub repo and push (`denis-vl/devin-ssh`).
-- [ ] Open VSX: `npx ovsx publish` (needs `OVSX_PAT` + namespace
-  `denis-vl` created at open-vsx.org).
-- [ ] VS Marketplace: `vsce publish` (needs an Azure DevOps PAT + publisher
-  `denis-vl` created in the Marketplace management portal).
-- [ ] Post-release smoke test: install from registry on a clean profile,
-  connect, shell input, `mc`, theme/font switch, reload-window restore.
+Available on [Open VSX](https://open-vsx.org/extension/denis-vl/devin-ssh) as
+`denis-vl.devin-ssh`, or install the `.vsix` from
+[GitHub Releases](https://github.com/denis-vl/devin-ssh/releases).

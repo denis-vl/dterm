@@ -2,7 +2,7 @@
   "name": "devin-ssh",
   "displayName": "Devin SSH Console",
   "description": "Persistent SSH console (xterm.js webview) + local API + MCP tools for Devin",
-  "version": "0.2.0",
+  "version": "0.2.3",
   "publisher": "denis-vl",
   "license": "MIT",
   "engines": {
@@ -10,6 +10,18 @@
   },
   "categories": [
     "Other"
+  ],
+  "keywords": [
+    "ssh",
+    "terminal",
+    "console",
+    "remote",
+    "sftp",
+    "mcp",
+    "devin",
+    "xterm",
+    "tmux",
+    "ai agent"
   ],
   "main": "./extension.js",
   "activationEvents": [
@@ -53,7 +65,7 @@
   },
   "author": {
     "name": "Denis Ustimenko",
-    "email": "denis.ustimenko@gmail.com"
+    "email": "ustimenko.denis@gmail.com"
   },
   "repository": {
     "type": "git",
