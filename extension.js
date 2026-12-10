@@ -234,6 +234,12 @@ function buildTerminalHtml(webview, extensionUri, nonce) {
   #conn button { background:var(--ok,#50fa7b); color:#111; border:0; border-radius:4px;
                 padding:6px 8px; font:inherit; font-weight:600; cursor:pointer; }
   #conn button:disabled { opacity:.5; cursor:default; }
+  #conn .toggle { color:var(--dim,#6272a4); cursor:pointer; font-size:11px; user-select:none; width:fit-content; }
+  #conn .toggle:hover { color:var(--text,#f8f8f2); }
+  #conn .row { display:flex; gap:6px; }
+  #conn .row input { flex:1; min-width:0; }
+  #conn #browse { flex:0 0 auto; width:30px; padding:0; }
+  #sshFields, #keyFields { display:flex; flex-direction:column; gap:10px; }
   #conn .hint { color:var(--dim,#6272a4); font-size:11px; }
   #connErr { color:var(--err,#ff5555); min-height:14px; font-size:11px; }
 </style></head><body>
@@ -262,9 +268,26 @@ function buildTerminalHtml(webview, extensionUri, nonce) {
       <option value="ssh">ssh</option>
       <option value="telnet">telnet</option>
     </select>
+    <div id="authToggle" class="toggle">▸ auth</div>
+    <div id="sshFields" style="display:none">
+      <input id="user" placeholder="username (optional if in host)" spellcheck="false" autocomplete="off">
+      <select id="auth">
+        <option value="agent">SSH agent / Pageant</option>
+        <option value="key">Private key file</option>
+        <option value="password">Password</option>
+      </select>
+      <div id="keyFields">
+        <div class="row">
+          <input id="keyPath" placeholder="private key path (~/.ssh/id_ed25519)" spellcheck="false" autocomplete="off">
+          <button id="browse" title="Browse…">…</button>
+        </div>
+        <input id="passphrase" type="password" placeholder="key passphrase (if encrypted)" autocomplete="off">
+      </div>
+      <input id="password" type="password" placeholder="password" autocomplete="off">
+    </div>
     <button id="connGo">Connect</button>
     <div id="connErr"></div>
-    <div class="hint">ssh asks for user/auth; telnet logs in inside the terminal.</div>
+    <div class="hint" id="connHint">telnet logs in inside the terminal.</div>
   </div>
 </div>
 <div id="feed"></div>
@@ -459,18 +482,58 @@ function buildTerminalHtml(webview, extensionUri, nonce) {
   const connEl = document.getElementById('conn');
   const hostEl = document.getElementById('host');
   const protoEl = document.getElementById('proto');
+  const authEl = document.getElementById('auth');
+  const userEl = document.getElementById('user');
+  const keyPathEl = document.getElementById('keyPath');
+  const passEl = document.getElementById('passphrase');
+  const pwdEl = document.getElementById('password');
   const connGo = document.getElementById('connGo');
   const connErr = document.getElementById('connErr');
+  let authOpen = false;
+  const authToggle = document.getElementById('authToggle');
+  const syncForm = () => {
+    const ssh = protoEl.value === 'ssh';
+    authToggle.style.display = ssh ? '' : 'none';
+    authToggle.textContent = (authOpen ? '▾' : '▸') + ' auth';
+    document.getElementById('sshFields').style.display = (ssh && authOpen) ? '' : 'none';
+    document.getElementById('keyFields').style.display = (ssh && authEl.value === 'key') ? '' : 'none';
+    document.getElementById('connHint').style.display = ssh ? 'none' : '';
+    pwdEl.style.display = (ssh && authEl.value === 'password') ? '' : 'none';
+  };
+  authToggle.onclick = () => { authOpen = !authOpen; syncForm(); };
+  protoEl.onchange = syncForm;
+  authEl.onchange = syncForm;
+  syncForm();
+  document.getElementById('browse').onclick = () => post({ type: 'pick-key' });
   const submitConnect = () => {
     const host = hostEl.value.trim();
-    if (!host) return;
     connErr.textContent = '';
+    if (!host) { connErr.textContent = 'Enter a host'; return; }
+    const msg = { type: 'connect', host, proto: protoEl.value };
+    if (msg.proto === 'ssh') {
+      if (authOpen && userEl.value.trim()) msg.username = userEl.value.trim();
+      if (!msg.username && !/[^@/\s]+@/.test(host)) {
+        authOpen = true; syncForm();
+        connErr.textContent = 'Enter a username or use user@host';
+        return;
+      }
+      msg.authMethod = authOpen ? authEl.value : 'agent';
+      if (msg.authMethod === 'key') {
+        if (!keyPathEl.value.trim()) { connErr.textContent = 'Enter a private key path'; return; }
+        msg.keyPath = keyPathEl.value.trim();
+        if (passEl.value) msg.passphrase = passEl.value;
+      } else if (msg.authMethod === 'password') {
+        if (!pwdEl.value) { connErr.textContent = 'Enter a password'; return; }
+        msg.password = pwdEl.value;
+      }
+    }
     connGo.disabled = true;
-    post({ type: 'connect', host, proto: protoEl.value });
+    post(msg);
   };
   connGo.onclick = submitConnect;
-  hostEl.addEventListener('keydown', (e) => { if (e.key === 'Enter') submitConnect(); });
-  protoEl.addEventListener('keydown', (e) => { if (e.key === 'Enter') submitConnect(); });
+  for (const el of [hostEl, protoEl, authEl, userEl, keyPathEl, passEl, pwdEl]) {
+    el.addEventListener('keydown', (e) => { if (e.key === 'Enter') submitConnect(); });
+  }
 
   window.addEventListener('message', (ev) => {
     const m = ev.data;
@@ -494,6 +557,8 @@ function buildTerminalHtml(webview, extensionUri, nonce) {
     } else if (m.type === 'connect-error') {
       connErr.textContent = m.text;
       connGo.disabled = false;
+    } else if (m.type === 'key-path') {
+      keyPathEl.value = m.path;
     }
   });
 
@@ -583,16 +648,24 @@ class SshService {
   }
 
   // Parse "user@host:port" / "host:port" / "host" coming from the console form.
-  async consoleConnect({ host, proto } = {}) {
+  async consoleConnect({ host, proto, username, authMethod, keyPath, password, passphrase } = {}) {
     const m = /^(?:([^@/\s]+)@)?(\[[^\]]+\]|[^:\s]+)(?::(\d+))?$/.exec(String(host || '').trim());
     if (!m) throw new Error('Enter a host, user@host or user@host:port');
-    const [, username, hostPart, portPart] = m;
+    const [, hostUser, hostPart, portPart] = m;
     const parsedHost = hostPart.replace(/^\[|\]$/g, '');
     const port = portPart ? Number(portPart) : undefined;
     if (proto === 'telnet') {
       return this.connectTelnet({ host: parsedHost, port });
     }
-    return this.connect({ host: parsedHost, port, username, authMethod: 'interactive' });
+    return this.connect({
+      host: parsedHost,
+      port,
+      username: username || hostUser,
+      authMethod: authMethod || 'interactive',
+      keyPath: keyPath || undefined,
+      password,
+      passphrase: passphrase || undefined,
+    });
   }
 
   async connectTelnet(params = {}) {
@@ -1427,8 +1500,16 @@ function activate(context) {
       } else if (msg?.type === 'resize') {
         service.resizeShell(Number(msg.cols) || 80, Number(msg.rows) || 24);
       } else if (msg?.type === 'connect') {
-        service.consoleConnect({ host: msg.host, proto: msg.proto }).catch((error) => {
+        service.consoleConnect(msg).catch((error) => {
           panel.webview.postMessage({ type: 'connect-error', text: errorText(error) });
+        });
+      } else if (msg?.type === 'pick-key') {
+        vscode.window.showOpenDialog({
+          title: 'Choose private key',
+          canSelectMany: false,
+          openLabel: 'Use key',
+        }).then((uris) => {
+          if (uris?.[0]) panel.webview.postMessage({ type: 'key-path', path: uris[0].fsPath });
         });
       } else if (msg?.type === 'fonts') {
         service.agentLog(`[fonts] iosevka=${Boolean(msg.iosevka)} jetbrains=${Boolean(msg.jbm)}`);
