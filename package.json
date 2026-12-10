@@ -2,7 +2,7 @@
   "name": "dterm",
   "displayName": "dTerm — Smart Terminal",
   "description": "Smart terminal for Devin: SSH and telnet console (xterm.js webview), persistent sessions, agent activity feed, SFTP and MCP tools",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "publisher": "denis-vl",
   "license": "MIT",
   "engines": {
@@ -45,39 +45,7 @@
         "command": "dterm.status",
         "title": "dTerm: Status"
       }
-    ],
-    "viewsContainers": {
-      "activitybar": [
-        {
-          "id": "dterm",
-          "title": "dTerm",
-          "icon": "assets/dterm.svg"
-        }
-      ]
-    },
-    "views": {
-      "dterm": [
-        {
-          "id": "dterm.console",
-          "name": "Console"
-        }
-      ]
-    },
-    "viewsWelcome": [
-      {
-        "view": "dterm.console",
-        "contents": "No dTerm console is open.\n[Open Console](command:dterm.openConsole)"
-      }
-    ],
-    "menus": {
-      "view/title": [
-        {
-          "command": "dterm.openConsole",
-          "when": "view == dterm.console",
-          "group": "navigation"
-        }
-      ]
-    }
+    ]
   },
   "scripts": {
     "check": "node --check extension.js && node --check mcp-server.mjs",
