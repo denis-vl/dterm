@@ -15,7 +15,7 @@ function session() {
     return JSON.parse(fs.readFileSync(SESSION_FILE, 'utf8'));
   } catch {
     throw new Error(
-      'Devin SSH extension API is not running. Open the Devin window and run "Devin SSH: Open Console" or "Devin SSH: Connect..." first.',
+      'dTerm extension API is not running. Open the Devin window and run "dTerm: Open Console" or "dTerm: Connect..." first.',
     );
   }
 }
@@ -49,10 +49,10 @@ async function unwrap(response) {
   try {
     payload = text ? JSON.parse(text) : {};
   } catch {
-    throw new Error(`Devin SSH API returned non-JSON response (${response.status}): ${text.slice(0, 500)}`);
+    throw new Error(`dTerm API returned non-JSON response (${response.status}): ${text.slice(0, 500)}`);
   }
   if (!response.ok || !payload.ok) {
-    throw new Error(payload.error || `Devin SSH API HTTP ${response.status}`);
+    throw new Error(payload.error || `dTerm API HTTP ${response.status}`);
   }
   return payload.result;
 }
@@ -98,13 +98,13 @@ function fileText(result) {
 }
 
 const server = new McpServer({
-  name: 'devin-ssh',
+  name: 'dterm',
   version: '0.1.0',
 });
 
 server.registerTool('ssh_status', {
   title: 'SSH status',
-  description: 'Return persistent SSH connection status from the Devin SSH extension.',
+  description: 'Return persistent SSH connection status from the dTerm extension.',
   inputSchema: {},
 }, async () => {
   try {
@@ -116,7 +116,7 @@ server.registerTool('ssh_status', {
 
 server.registerTool('ssh_open_console', {
   title: 'Open SSH console',
-  description: 'Open the visible Devin SSH terminal in the IDE.',
+  description: 'Open the visible dTerm terminal in the IDE.',
   inputSchema: {},
 }, async () => {
   try {
@@ -180,7 +180,7 @@ server.registerTool('ssh_exec', {
 
 server.registerTool('ssh_console', {
   title: 'Read SSH console',
-  description: 'Read recent output rendered in the Devin SSH terminal (PTY stream tail).',
+  description: 'Read recent output rendered in the dTerm terminal (PTY stream tail).',
   inputSchema: {
     chars: z.number().int().min(1).max(300_000).optional()
       .describe('Tail size in chars, default 20000'),
@@ -222,7 +222,7 @@ server.registerTool('ssh_agent_log', {
 
 server.registerTool('ssh_shell_input', {
   title: 'Type into SSH console',
-  description: 'Send raw input to the interactive shell shown in the Devin SSH terminal.',
+  description: 'Send raw input to the interactive shell shown in the dTerm terminal.',
   inputSchema: {
     data: z.string().describe('Raw input for the user shell, e.g. "ls\\n"'),
   },

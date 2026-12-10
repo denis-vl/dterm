@@ -1,8 +1,9 @@
-# Devin SSH Console
+# dTerm — Smart Terminal
 
-A full interactive SSH client inside Devin — no external tools needed.
-The terminal runs in a real `xterm.js` webview tab, and a bundled MCP server
-lets the Devin agent work on the same host alongside you.
+A full interactive terminal for Devin — starting with a complete SSH client,
+no external tools needed. The terminal runs in a real `xterm.js` webview
+tab, and a bundled MCP server lets the Devin agent work on the same host
+alongside you.
 
 The console is built for an **AI-first workflow**: the agent does the work,
 you watch what it does in the activity feed, and you can type into the same
@@ -41,13 +42,13 @@ shell to help at any moment.
 
 ### From Open VSX
 
-Search for **Devin SSH Console** (`denis-vl.devin-ssh`) in the Extensions
+Search for **dTerm — Smart Terminal** (`denis-vl.dterm`) in the Extensions
 view, or install from
-[open-vsx.org](https://open-vsx.org/extension/denis-vl/devin-ssh).
+[open-vsx.org](https://open-vsx.org/extension/denis-vl/dterm).
 
 ### From a `.vsix` file
 
-Download `devin-ssh-*.vsix` from
+Download `dterm-*.vsix` from
 [GitHub Releases](https://github.com/denis-vl/devin-ssh/releases), then run
 `Extensions: Install from VSIX...` from the command palette.
 
@@ -57,10 +58,10 @@ Add this to `%APPDATA%\devin\mcp_config.json` (create the file if it does
 not exist):
 
 ```json
-"devin-ssh": {
+"dterm": {
   "transport": "stdio",
   "command": "node",
-  "args": ["C:/Users/<you>/.devin/extensions/denis-vl.devin-ssh-*/mcp-server.mjs"],
+  "args": ["C:/Users/<you>/.devin/extensions/denis-vl.dterm-*/mcp-server.mjs"],
   "env": {}
 }
 ```
@@ -73,8 +74,8 @@ session-management tools.
 
 ## Usage
 
-1. Run **Devin SSH: Open Console** from the command palette.
-2. Run **Devin SSH: Connect...**, enter `user@host`, pick an auth method and
+1. Run **dTerm: Open Console** from the command palette.
+2. Run **dTerm: Connect...**, enter `user@host`, pick an auth method and
    trust the host key once.
 3. A login shell opens in the tab — type directly, or let the agent drive
    it through the MCP tools.

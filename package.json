@@ -1,8 +1,8 @@
 {
-  "name": "devin-ssh",
-  "displayName": "Devin SSH Console",
-  "description": "Persistent SSH console (xterm.js webview) + local API + MCP tools for Devin",
-  "version": "0.2.4",
+  "name": "dterm",
+  "displayName": "dTerm — Smart Terminal",
+  "description": "Smart terminal for Devin: persistent SSH console (xterm.js webview), agent activity feed, SFTP and MCP tools",
+  "version": "0.3.0",
   "publisher": "denis-vl",
   "license": "MIT",
   "engines": {
@@ -30,20 +30,20 @@
   "contributes": {
     "commands": [
       {
-        "command": "devinSsh.openConsole",
-        "title": "Devin SSH: Open Console"
+        "command": "dterm.openConsole",
+        "title": "dTerm: Open Console"
       },
       {
-        "command": "devinSsh.connect",
-        "title": "Devin SSH: Connect..."
+        "command": "dterm.connect",
+        "title": "dTerm: Connect..."
       },
       {
-        "command": "devinSsh.disconnect",
-        "title": "Devin SSH: Disconnect"
+        "command": "dterm.disconnect",
+        "title": "dTerm: Disconnect"
       },
       {
-        "command": "devinSsh.status",
-        "title": "Devin SSH: Status"
+        "command": "dterm.status",
+        "title": "dTerm: Status"
       }
     ]
   },

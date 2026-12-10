@@ -142,7 +142,7 @@ function buildTerminalHtml(webview, extensionUri, nonce) {
   #feed .ok { color:var(--ok,#50fa7b); }
 </style></head><body>
 <div id="bar">
-  <span class="title">Devin SSH</span>
+  <span class="title">dTerm</span>
   <span class="state" id="state">connecting…</span>
   <span id="act"></span>
   <select id="themeSel" title="Color theme"></select>
@@ -362,7 +362,7 @@ function buildTerminalHtml(webview, extensionUri, nonce) {
       const el = document.getElementById('state');
       el.textContent = m.text;
       el.className = 'state' + (m.connected ? '' : ' down');
-      document.title = 'Devin SSH' + (m.target ? ' — ' + m.target : '');
+      document.title = 'dTerm' + (m.target ? ' — ' + m.target : '');
     }
   });
 
@@ -380,7 +380,8 @@ class SshService {
     this.connectingPromise = undefined;
     this.activeExecs = new Set();
     this.lastExec = undefined;
-    this.knownHosts = context.globalState.get('devinSsh.knownHosts', {});
+    this.knownHosts = context.globalState.get('dterm.knownHosts')
+      || context.globalState.get('devinSsh.knownHosts', {});
     this.userShell = undefined;
     this.shellSize = { cols: 80, rows: 24 };
     this.panels = new Set();
@@ -411,7 +412,7 @@ class SshService {
     const targets = panel ? [panel] : [...this.panels];
     for (const p of targets) {
       try {
-        p.title = `Devin SSH${this.target ? ` — ${this.target}` : ''}`;
+        p.title = `dTerm${this.target ? ` — ${this.target}` : ''}`;
         p.webview.postMessage(message);
       } catch {}
     }
@@ -460,7 +461,7 @@ class SshService {
     }
     if (Date.now() - this.lastHintAt > 3000) {
       this.lastHintAt = Date.now();
-      this.transcript.line('Not connected. Run "Devin SSH: Connect..." or ask the agent to connect.');
+      this.transcript.line('Not connected. Run "dTerm: Connect..." or ask the agent to connect.');
     }
   }
 
@@ -486,7 +487,7 @@ class SshService {
 
   ensureConnected() {
     if (!this.conn) {
-      throw new Error('SSH is not connected. Run "Devin SSH: Connect..." or ssh_connect first.');
+      throw new Error('SSH is not connected. Run "dTerm: Connect..." or ssh_connect first.');
     }
     return this.conn;
   }
@@ -533,7 +534,7 @@ class SshService {
 
   async resolveConnectParams(params) {
     const host = await this.promptForMissing(params.host, {
-      title: 'Devin SSH: Connect',
+      title: 'dTerm: Connect',
       prompt: 'SSH host',
       placeHolder: 'example.com or 10.0.0.1',
     });
@@ -542,7 +543,7 @@ class SshService {
       throw new Error('Invalid SSH port');
     }
     const username = await this.promptForMissing(params.username, {
-      title: 'Devin SSH: Connect',
+      title: 'dTerm: Connect',
       prompt: `SSH user for ${host}`,
       placeHolder: 'root',
     });
@@ -599,22 +600,23 @@ class SshService {
     if (target.auth.agentPath) auth.agentPath = target.auth.agentPath;
     if (target.auth.method === 'key') auth.needsPassphrase = Boolean(target.auth.passphrase);
     // Пароли и passphrase не сохраняются никогда.
-    await this.context.globalState.update('devinSsh.lastSession', {
+    await this.context.globalState.update('dterm.lastSession', {
       host: target.host, port: target.port, username: target.username, auth,
     });
   }
 
   async forgetSession() {
-    await this.context.globalState.update('devinSsh.lastSession', undefined);
+    await this.context.globalState.update('dterm.lastSession', undefined);
   }
 
   savedSession() {
-    return this.context.globalState.get('devinSsh.lastSession');
+    return this.context.globalState.get('dterm.lastSession')
+      || this.context.globalState.get('devinSsh.lastSession');
   }
 
   async saveKnownHost(key, fingerprint) {
     this.knownHosts = { ...this.knownHosts, [key]: fingerprint };
-    await this.context.globalState.update('devinSsh.knownHosts', this.knownHosts);
+    await this.context.globalState.update('dterm.knownHosts', this.knownHosts);
   }
 
   verifyHostKey(host, port, rawKey, verify) {
@@ -1089,7 +1091,7 @@ class LocalApi {
       const url = new URL(req.url, 'http://127.0.0.1');
       if (req.method === 'GET' && url.pathname === '/') {
         const status = this.service.status();
-        sendHtml(res, 200, `<!doctype html><title>Devin SSH</title><pre>${JSON.stringify(status, null, 2)}</pre><p>Open the "Devin SSH" terminal in the IDE.</p>`);
+        sendHtml(res, 200, `<!doctype html><title>dTerm</title><pre>${JSON.stringify(status, null, 2)}</pre><p>Open the "dTerm" terminal in the IDE.</p>`);
         return;
       }
       if (req.method === 'GET' && url.pathname === '/health') {
@@ -1208,27 +1210,27 @@ function activate(context) {
       return;
     }
     wirePanel(vscode.window.createWebviewPanel(
-      'devinSshConsole',
-      'Devin SSH',
+      'dtermConsole',
+      'dTerm',
       vscode.ViewColumn.Active,
       { retainContextWhenHidden: true },
     ));
   };
 
   context.subscriptions.push(
-    vscode.window.registerWebviewPanelSerializer('devinSshConsole', {
+    vscode.window.registerWebviewPanelSerializer('dtermConsole', {
       deserializeWebviewPanel: async (panel) => {
         wirePanel(panel);
       },
     }),
-    vscode.commands.registerCommand('devinSsh.openConsole', openConsole),
-    vscode.commands.registerCommand('devinSsh.connect', async () => {
+    vscode.commands.registerCommand('dterm.openConsole', openConsole),
+    vscode.commands.registerCommand('dterm.connect', async () => {
       await service.connect({ authMethod: 'interactive' });
     }),
-    vscode.commands.registerCommand('devinSsh.disconnect', async () => {
+    vscode.commands.registerCommand('dterm.disconnect', async () => {
       await service.disconnect();
     }),
-    vscode.commands.registerCommand('devinSsh.status', async () => {
+    vscode.commands.registerCommand('dterm.status', async () => {
       const status = service.status();
       vscode.window.showInformationMessage(JSON.stringify(status));
     }),
@@ -1237,7 +1239,7 @@ function activate(context) {
   const saved = service.savedSession();
   if (saved?.host && saved?.username) {
     if (saved.auth?.method === 'password') {
-      service.sessionLog('[restore] saved session needs a password — run "Devin SSH: Connect..."');
+      service.sessionLog('[restore] saved session needs a password — run "dTerm: Connect..."');
     } else {
       service.sessionLog(`[restore] reconnecting ${saved.username}@${saved.host}:${saved.port || 22}…`);
       (saved.auth?.needsPassphrase
@@ -1270,7 +1272,7 @@ function activate(context) {
 
   const api = new LocalApi(service, openConsole);
   api.start().catch((error) => {
-    vscode.window.showErrorMessage(`Devin SSH API failed: ${errorText(error)}`);
+    vscode.window.showErrorMessage(`dTerm API failed: ${errorText(error)}`);
   });
 
   context.subscriptions.push({
