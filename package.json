@@ -2,7 +2,7 @@
   "name": "devin-ssh",
   "displayName": "Devin SSH Console",
   "description": "Persistent SSH console (xterm.js webview) + local API + MCP tools for Devin",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "publisher": "denis-vl",
   "license": "MIT",
   "engines": {
